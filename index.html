@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Arcade Shooter — HTML5</title>
+  <style>
+    :root{
+      --ink:#e5e7eb; --bg:#0b0f1a; --ui:#111827; --accent:#22d3ee; --warn:#f59e0b; --danger:#ef4444; --ok:#22c55e;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,"Noto Sans",sans-serif;
+      background: radial-gradient(1200px 600px at 50% -10%, #12203a, var(--bg)); color:var(--ink);
+      display:flex; flex-direction:column; align-items:center; gap:10px;
+    }
+    header{width:min(900px,100%); padding:10px 16px; display:flex; gap:12px; align-items:center; justify-content:space-between}
+    h1{font-size:clamp(18px,3vw,24px); margin:0; letter-spacing:.5px}
+    .btn{appearance:none; border:1px solid #2b3244; background:linear-gradient(#1a2234,#0f1524); color:var(--ink);
+      padding:8px 12px; border-radius:12px; cursor:pointer; font-weight:600; box-shadow:inset 0 1px #2a3550, 0 4px 12px rgba(0,0,0,.3);
+      transition:transform .06s ease, filter .2s ease; user-select:none
+    }
+    .btn:hover{filter:brightness(1.1)}
+    .btn:active{transform:translateY(1px)}
+    #hud{width:min(900px,100%); display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; padding:0 16px}
+    #hud .card{background:linear-gradient(180deg,#12192a,#0d1322); border:1px solid #1f2940; border-radius:14px; padding:10px 12px; display:flex; align-items:center; justify-content:center; gap:8px}
+    #hud .lab{opacity:.8; font-weight:600}
+    #hud .val{font-variant-numeric:tabular-nums; font-weight:800}
+
+    #wrap{position:relative; width:min(900px,100%); aspect-ratio:9/16; border-radius:18px; overflow:hidden; border:1px solid #1d2740; box-shadow:0 20px 60px rgba(0,0,0,.45)}
+    canvas{display:block; width:100%; height:100%; background:radial-gradient(160% 100% at 50% 0%, #0b1224 10%, #040813 60%, #02060f 100%)}
+
+    /* Overlays */
+    #overlay{position:absolute; inset:0; display:grid; place-items:center; pointer-events:none}
+    .panel{background:rgba(6,10,22,.8); border:1px solid #26314e; backdrop-filter:blur(6px); border-radius:18px; padding:22px; width:min(520px,90%); text-align:center}
+    .panel h2{margin:0 0 8px; font-size:22px}
+    .panel p{margin:6px 0; opacity:.9}
+    .row{display:flex; justify-content:center; gap:10px; flex-wrap:wrap; margin-top:10px}
+
+    /* Touch controls */
+    #touch{position:absolute; inset:0; display:flex; justify-content:space-between; pointer-events:none; padding:12px}
+    .pad{pointer-events:auto; width:30%; height:26%; align-self:flex-end; display:flex; gap:12px; opacity:.85}
+    .pad .btn{flex:1; border-radius:16px}
+    .shoot{pointer-events:auto; width:26%; height:26%; align-self:flex-end; display:flex}
+    .shoot .btn{width:100%; border-radius:16px}
+
+    /* Badges */
+    .badge{display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border-radius:999px; border:1px solid #26314e; background:linear-gradient(180deg,#0f1626,#0a1222)}
+    .dot{width:10px; height:10px; border-radius:50%}
+    .acc{background:var(--accent)}
+    .warn{background:var(--warn)}
+    .dang{background:var(--danger)}
+    .ok{background:var(--ok)}
+
+    footer{opacity:.7; font-size:12px; padding-bottom:12px}
+    kbd{background:#0b1222; border:1px solid #202a43; border-bottom-width:2px; padding:2px 6px; border-radius:6px; font-weight:700}
+
+    @media (min-width: 900px){
+      .pad{width:22%; height:28%}
+      .shoot{width:18%}
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Arcade Shooter</h1>
+    <div class="row">
+      <button class="btn" id="btnPause">⏸️ Pausar</button>
+      <button class="btn" id="btnReset">🔄 Reiniciar</button>
+    </div>
+  </header>
+
+  <div id="hud">
+    <div class="card"><span class="lab">Pontuação</span>&nbsp;<span class="val" id="score">0</span></div>
+    <div class="card"><span class="lab">Vidas</span>&nbsp;<span class="val" id="lives">3</span></div>
+    <div class="card"><span class="lab">Fase</span>&nbsp;<span class="val" id="level">1</span></div>
+  </div>
+
+  <div id="wrap">
+    <canvas id="game"></canvas>
+    <div id="overlay"></div>
+
+    <!-- Controles Touch -->
+    <div id="touch">
+      <div class="pad">
+        <button class="btn" id="leftBtn">⬅️</button>
+        <button class="btn" id="rightBtn">➡️</button>
+      </div>
+      <div class="shoot">
+        <button class="btn" id="shootBtn">🔥 Disparar</button>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    Controle: <kbd>←</kbd> <kbd>→</kbd> para mover, <kbd>Espaço</kbd> para atirar, <kbd>P</kbd> pausar. Em telas touch use os botões.
+  </footer>
+
+  <script>
+  // =================== UTIL ===================
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const rand = (a, b) => Math.random() * (b - a) + a;
+  const pick = arr => arr[(Math.random() * arr.length) | 0];
+
+  // =================== GAME STATE ===================
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  let cssW = 450, cssH = 800; // dimensões lógicas em CSS px
+
+  const W = () => cssW;
+  const H = () => cssH;
+
+  const state = {
+    running: true,
+    time: 0,
+    score: 0,
+    lives: 3,
+    level: 1,
+    keys: new Set(),
+    bullets: [],
+    enemies: [],
+    particles: [],
+    powerups: [],
+    stars: [],
+    player: {x: W()/2, y: H()-90, w: 42, h: 22, speed: 320, cooldown: 0, rapid: 0, shield: 0},
+  };
+
+  function resize(){
+    const rect = document.getElementById('wrap').getBoundingClientRect();
+    cssW = rect.width;
+    cssH = rect.height;
+
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width  = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const p = state.player;
+    p.x = clamp(p.x, p.w*0.6, W()-p.w*0.6);
+    p.y = clamp(p.y, p.h*0.6, H()-p.h*0.6);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+
+
+  // =================== STARS (PARALLAX) ===================
+  function spawnStars(){
+    state.stars.length = 0;
+    const count = 160;
+    for(let i=0;i<count;i++){
+      state.stars.push({x:Math.random()*W(), y:Math.random()*H(), s:rand(.4,2.2), v:rand(20,90)});
+    }
+  }
+  spawnStars();
+
+  // =================== ENEMIES ===================
+  function makeWave(level){
+    const cols = 6 + Math.min(8, level);
+    const rows = 2 + Math.min(4, Math.floor((level+1)/2));
+    const margin = 28, gapX = (W() - margin*2) / cols, gapY = 40;
+    const speedX = 40 + level*10, speedY = 24 + level*2;
+    const hpBase = 1 + Math.floor(level/3);
+    state.enemies.length = 0;
+    for(let r=0;r<rows;r++){
+      for(let c=0;c<cols;c++){
+        state.enemies.push({
+          x: margin + c*gapX + gapX*.5,
+          y: 90 + r*gapY,
+          w: 30, h: 18, dir: 1, vx: speedX, vy: speedY, hp: hpBase,
+          shootT: rand(0, 3 - Math.min(2.5, level*0.15))
+        });
+      }
+    }
+  }
+
+  function spawnPowerUp(x,y){
+    const types = ['rapid','shield','points'];
+    const t = pick(types);
+    state.powerups.push({x,y,w:18,h:18,t,vy:70});
+  }
+
+  // =================== INPUT ===================
+  document.addEventListener('keydown', (e)=>{
+    if(e.code==='ArrowLeft'||e.code==='ArrowRight'||e.code==='Space'){e.preventDefault()}
+    if(e.code==='KeyP'){togglePause(); return}
+    state.keys.add(e.code);
+  });
+  document.addEventListener('keyup', (e)=> state.keys.delete(e.code));
+
+  // Touch buttons
+  const leftBtn = document.getElementById('leftBtn');
+  const rightBtn = document.getElementById('rightBtn');
+  const shootBtn = document.getElementById('shootBtn');
+
+  function bindHold(button, on, off){
+    const start = (ev)=>{ev.preventDefault(); on();};
+    const end = (ev)=>{ev.preventDefault(); off();};
+    button.addEventListener('pointerdown', start);
+    button.addEventListener('pointerup', end);
+    button.addEventListener('pointerleave', end);
+    button.addEventListener('pointercancel', end);
+  }
+  bindHold(leftBtn, ()=>state.keys.add('ArrowLeft'), ()=>state.keys.delete('ArrowLeft'));
+  bindHold(rightBtn, ()=>state.keys.add('ArrowRight'), ()=>state.keys.delete('ArrowRight'));
+  bindHold(shootBtn, ()=>state.keys.add('Space'), ()=>state.keys.delete('Space'));
+
+  // =================== GAME LOOP ===================
+  let last = performance.now();
+  makeWave(state.level);
+  drawOverlay('Pronto?', 'Pressione Espaço ou toque em "Disparar" para começar.');
+
+  function loop(now){
+    const dt = Math.min(1/30, (now - last)/1000);
+    last = now;
+    if(state.running){
+      update(dt);
+      render();
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  // =================== UPDATE ===================
+  function update(dt){
+    state.time += dt;
+
+    // Stars
+    for(const s of state.stars){ s.y += s.v*dt; if(s.y>H()) s.y -= H(); }
+
+    // Player movement
+    const p = state.player;
+    let dir = 0;
+    if(state.keys.has('ArrowLeft')) dir -= 1;
+    if(state.keys.has('ArrowRight')) dir += 1;
+    p.x += dir * p.speed * dt;
+    p.x = clamp(p.x, p.w*0.6, W()-p.w*0.6);
+
+    // Shooting
+    p.cooldown -= dt;
+    if(state.keys.has('Space') && p.cooldown<=0){
+      fireBullet(p.x, p.y - p.h*0.6, -520);
+      p.cooldown = p.rapid>0 ? 0.08 : 0.22;
+    }
+    if(p.rapid>0) p.rapid -= dt;
+    if(p.shield>0) p.shield -= dt;
+
+    // Bullets
+    for(const b of state.bullets){ b.y += b.vy*dt; }
+    state.bullets = state.bullets.filter(b=> b.y>-40 && b.y<H()+40);
+
+    // Enemies movement & shooting
+    let hitEdge = false;
+    for(const e of state.enemies){
+      e.x += e.dir * e.vx * dt;
+      if(e.x < 20 || e.x > W()-20) hitEdge = true;
+      // Fire occasionally towards player (downwards)
+      e.shootT -= dt;
+      if(e.shootT<=0){
+        fireEnemyBullet(e.x, e.y+12, 240 + state.level*12);
+        e.shootT = rand(1.2, 2.6 - Math.min(1.6, state.level*0.1));
+      }
+    }
+    if(hitEdge){
+      for(const e of state.enemies){ e.dir *= -1; e.y += e.vy; }
+    }
+
+    // Collisions bullets -> enemies
+    for(const b of state.bullets){ if(b.vy<0){
+      for(const e of state.enemies){
+        if(overlap(b,e)){
+          b.dead = true; e.hp -= 1; spawnSparks(e.x,e.y,8);
+          if(e.hp<=0){ e.dead = true; state.score += 50; if(Math.random()<0.12) spawnPowerUp(e.x,e.y); }
+        }
+      }
+    }}
+
+    // Enemy bullets -> player
+    for(const b of state.bullets){ if(b.vy>0 && overlap(b,p)){
+      b.dead = true; if(p.shield<=0) damagePlayer(); else spawnSparks(p.x,p.y,12,'ok');
+    }}
+
+    // Powerups -> player
+    for(const u of state.powerups){
+      u.y += u.vy*dt;
+      if(overlap(u,p)){
+        if(u.t==='rapid') p.rapid = 6;
+        if(u.t==='shield') p.shield = 5;
+        if(u.t==='points') state.score += 200;
+        u.dead = true; spawnSparks(p.x,p.y,12,'acc');
+      }
+    }
+
+    // Cleanup
+    state.bullets = state.bullets.filter(b=>!b.dead);
+    state.enemies = state.enemies.filter(e=>!e.dead);
+    state.powerups = state.powerups.filter(u=>!u.dead && u.y<H()+30);
+    state.particles = state.particles.filter(pt=> (pt.t+=dt) < pt.l);
+
+    // Next wave
+    if(state.enemies.length===0){
+      state.level++; updateHud();
+      makeWave(state.level); drawOverlay(`Fase ${state.level}`, 'Prepare-se!');
+    }
+  }
+
+  function damagePlayer(){
+    state.lives--; updateHud();
+    spawnSparks(state.player.x, state.player.y, 24, 'dang');
+    state.player.x = W()/2; state.player.y = H()-90; state.player.rapid = 0; state.player.shield = 2;
+    if(state.lives<=0){ gameOver(); }
+  }
+
+  function gameOver(){
+    state.running = false;
+    drawOverlay('Game Over', `Pontuação: ${state.score}`);
+  }
+
+  function updateHud(){
+    document.getElementById('score').textContent = state.score;
+    document.getElementById('lives').textContent = state.lives;
+    document.getElementById('level').textContent = state.level;
+  }
+
+  function togglePause(){
+    state.running = !state.running;
+    document.getElementById('btnPause').textContent = state.running ? '⏸️ Pausar' : '▶️ Retomar';
+    if(!state.running) drawOverlay('Pausado', 'Pressione P ou o botão para retomar.');
+    else clearOverlay();
+  }
+
+  document.getElementById('btnPause').addEventListener('click', togglePause);
+  document.getElementById('btnReset').addEventListener('click', ()=>{
+    state.running = true; state.time=0; state.score=0; state.lives=3; state.level=1;
+    state.bullets.length=0; state.enemies.length=0; state.powerups.length=0; state.particles.length=0;
+    state.player.x=W()/2; state.player.y=H()-90; state.player.rapid=0; state.player.shield=2;
+    makeWave(state.level); updateHud(); clearOverlay();
+  });
+
+  // =================== RENDER ===================
+  function render(){
+    ctx.clearRect(0,0,W(),H());
+
+    // background stars
+    for(const s of state.stars){
+      ctx.globalAlpha = clamp(s.s/2.2, .2, .9);
+      ctx.fillStyle = '#bcd2ff';
+      ctx.fillRect(s.x, s.y, s.s, s.s);
+    }
+    ctx.globalAlpha = 1;
+
+    // player
+    drawShip(state.player.x, state.player.y, state.player.w, state.player.h, state.player.shield>0);
+
+    // bullets
+    for(const b of state.bullets){
+      ctx.fillStyle = b.vy<0 ? '#9ee7ff' : '#ff9ea8';
+      ctx.fillRect(b.x-2, b.y-10, 4, 14);
+    }
+
+    // enemies
+    for(const e of state.enemies){ drawEnemy(e); }
+
+    // powerups
+    for(const u of state.powerups){ drawPowerup(u); }
+
+    // particles
+    for(const pt of state.particles){
+      const k = 1 - (pt.t/pt.l);
+      ctx.globalAlpha = k;
+      ctx.fillStyle = pt.c;
+      ctx.fillRect(pt.x, pt.y, 2 + k*3, 2 + k*3);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawShip(x,y,w,h,shield){
+    ctx.save();
+    ctx.translate(x,y);
+    // body
+    ctx.fillStyle = '#7dd3fc';
+    roundRect(-w/2,-h/2,w,h,6);
+    ctx.fill();
+    // canopy
+    ctx.fillStyle = '#e0f2fe';
+    roundRect(-w*0.24,-h*0.45,w*0.48,h*0.38,6); ctx.fill();
+    // wings
+    ctx.fillStyle = '#60a5fa';
+    roundRect(-w*0.6,-h*0.2,w*1.2,h*0.22,8); ctx.fill();
+    if(shield){
+      ctx.globalAlpha=.35; ctx.strokeStyle='#22d3ee'; ctx.lineWidth=6; ctx.beginPath(); ctx.arc(0,0,w*0.9,0,Math.PI*2); ctx.stroke(); ctx.globalAlpha=1;
+    }
+    ctx.restore();
+  }
+
+  function drawEnemy(e){
+    ctx.save(); ctx.translate(e.x,e.y);
+    const c = e.hp>1 ? '#fbbf24' : '#f472b6';
+    ctx.fillStyle = c; roundRect(-e.w/2,-e.h/2,e.w,e.h,6); ctx.fill();
+    // eyes
+    ctx.fillStyle = '#0b0f1a'; ctx.fillRect(-7,-4,4,4); ctx.fillRect(3,-4,4,4);
+    ctx.restore();
+  }
+
+  function drawPowerup(u){
+    ctx.save(); ctx.translate(u.x,u.y);
+    ctx.fillStyle = u.t==='rapid'?'#22d3ee':u.t==='shield'?'#22c55e':'#f59e0b';
+    roundRect(-u.w/2,-u.h/2,u.w,u.h,4); ctx.fill();
+    ctx.restore();
+  }
+
+  function roundRect(x,y,w,h,r){
+    const rr = Math.min(r, w/2, h/2);
+    ctx.beginPath();
+    ctx.moveTo(x+rr,y);
+    ctx.arcTo(x+w,y,x+w,y+h,rr);
+    ctx.arcTo(x+w,y+h,x,y+h,rr);
+    ctx.arcTo(x,y+h,x,y,rr);
+    ctx.arcTo(x,y,x+w,y,rr);
+    ctx.closePath();
+  }
+
+  function fireBullet(x,y,vy){ state.bullets.push({x,y,vy}); }
+  function fireEnemyBullet(x,y,vy){ state.bullets.push({x,y,vy}); }
+
+  function spawnSparks(x,y,n,colorKey){
+    const color = colorKey==='ok'?'#22c55e': colorKey==='acc'?'#22d3ee': colorKey==='dang'?'#ef4444':'#93c5fd';
+    for(let i=0;i<n;i++){
+      state.particles.push({x:x+rand(-6,6), y:y+rand(-6,6), vx:rand(-60,60), vy:rand(-80,20), l:rand(.25,.6), t:0, c:color});
+    }
+  }
+
+  function overlap(a,b){
+    return Math.abs(a.x - b.x) * 2 < (a.w || 4) + (b.w || 4) && Math.abs(a.y - b.y) * 2 < (a.h || 14) + (b.h || 14);
+  }
+
+  function drawOverlay(title, subtitle){
+    const ov = document.getElementById('overlay');
+    ov.innerHTML = `
+      <div class="panel">
+        <h2>${title}</h2>
+        <p>${subtitle||''}</p>
+        <div class="row">
+          <span class="badge"><span class="dot acc"></span>Rapid Fire</span>
+          <span class="badge"><span class="dot ok"></span>Escudo</span>
+          <span class="badge"><span class="dot warn"></span>+ Pontos</span>
+        </div>
+      </div>`;
+  }
+  function clearOverlay(){ document.getElementById('overlay').innerHTML=''; }
+
+  // Início rápido: ao primeiro tiro remove overlay
+  document.addEventListener('keydown', (e)=>{ if(e.code==='Space') clearOverlay(); });
+  shootBtn.addEventListener('pointerdown', ()=> clearOverlay());
+
+  // Evita rolagem ao tocar nos botões em mobile
+  ['leftBtn','rightBtn','shootBtn'].forEach(id=>{
+    document.getElementById(id).addEventListener('touchstart', (e)=> e.preventDefault(), {passive:false});
+  });
+  </script>
+</body>
+</html>
